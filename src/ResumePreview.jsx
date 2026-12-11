@@ -21,6 +21,7 @@ export default function ResumePreview({ document, pending, error, zoom }) {
         {document.pages.map((page, index) => <article className="document-sheet" key={index} aria-label={`Страница ${index + 1} из ${document.pages.length}`} style={{ width: `${zoom}%`, marginInline: zoom <= 100 ? 'auto' : 0 }}>
           <svg className="document-page" viewBox={`0 0 ${PAGE.width} ${PAGE.height}`} style={{ fontFamily: `"${document.family}"` }} role="group" aria-label={`Резюме: страница ${index + 1}`}>
             <rect width={PAGE.width} height={PAGE.height} fill="white"/>
+            {page.images.map((image, i) => <image key={`photo-${i}`} className="document-photo" href={image.src} x={image.x} y={image.y} width={image.width} height={image.height} preserveAspectRatio="xMidYMid slice" aria-label="Фото для резюме"/>)}
             {page.lines.map(line => <Line key={line.id} line={line}/>)}
             {page.rules.map((rule, i) => <line key={`rule-${i}`} x1={PAGE.margin} x2={PAGE.width - PAGE.margin} y1={rule.y} y2={rule.y} stroke={`#${rule.color}`} strokeWidth=".5"/>)}
             <text x={PAGE.width / 2} y={PAGE.height - 22} textAnchor="middle" fontSize="8" fill="#999999">{index + 1}</text>

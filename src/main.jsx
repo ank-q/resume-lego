@@ -4,6 +4,7 @@ import { Copy, Pencil, FileText, ChevronDown, ChevronRight, Plus, Check, ArrowUp
 import './styles.css';
 import { createResumeDocument, createDocx, fontChoice } from './resume-document.js';
 import ResumePreview from './ResumePreview.jsx';
+import PhotoField from './PhotoField.jsx';
 const definitions = {
  personal: { title: 'Личные данные', icon: UserRound }, summary: { title: 'О себе', icon: AlignLeft }, experience: { title: 'Опыт работы', icon: BriefcaseBusiness }, education: { title: 'Образование', icon: GraduationCap }, skills: { title: 'Навыки', icon: Sparkles }, languages: { title: 'Языки', icon: Languages }, projects: { title: 'Проекты', icon: FolderOpen }, certificates: { title: 'Курсы и сертификаты', icon: Award },
 };
@@ -22,6 +23,7 @@ const initial = {
  role: 'QA Engineer / Инженер по тестированию',
  website: 'github.com/alexmorozov-qa',
  telegram: '',
+ photo: '',
  summary: 'QA-инженер с 4+ годами опыта тестирования веб-приложений и REST API. Анализирую требования, проектирую тест-кейсы и сопровождаю релизы. Использую SQL для проверки данных и автоматизирую регрессионные проверки на Python. Помогаю команде находить ошибки до выхода продукта к пользователям.',
  experience: [
   {id:'e1',title:'QA Engineer',company:'ТехноСофт',location:'Москва',start:'Март 2024',end:'Настоящее время',description:'Провожу функциональное, интеграционное и регрессионное тестирование веб-сервиса и REST API.\nРазработал 250+ тест-кейсов в TestRail; оформляю баг-репорты в Jira с шагами воспроизведения и логами.\nАвтоматизировал 60 API-проверок на Python и pytest, сократив время регрессии на 30%.\nПроверяю данные в PostgreSQL и анализирую запросы в Chrome DevTools.'},
@@ -36,12 +38,12 @@ function restore(){try {const saved=JSON.parse(localStorage.getItem('list-resume
 const uid=()=>crypto.randomUUID();
 const libraryKey='list-resumes-v2';
 const resumeTitle=resume=>resume.title?.trim()||resume.data.name?.trim()||'Новое резюме';
-const emptyResume=()=>({...structuredClone(initial),name:'',role:'',email:'',phone:'',city:'',website:'',telegram:'',summary:'',experience:[],education:[],skills:'',languages:[],projects:[],certificates:[]});
+const emptyResume=()=>({...structuredClone(initial),name:'',role:'',email:'',phone:'',city:'',website:'',telegram:'',photo:'',summary:'',experience:[],education:[],skills:'',languages:[],projects:[],certificates:[]});
 function restoreLibrary(){
  try{
   const stored=JSON.parse(localStorage.getItem(libraryKey));
   if(stored?.resumes?.length&&stored.resumes.every(r=>typeof r.id==='string'&&r.data&&typeof r.data.name==='string'&&Array.isArray(r.data.order))){
-   return {...stored,resumes:stored.resumes.map(r=>({...r,data:{telegram:'',...r.data}})),activeId:stored.resumes.some(r=>r.id===stored.activeId)?stored.activeId:stored.resumes[0].id};
+   return {...stored,resumes:stored.resumes.map(r=>({...r,data:{telegram:'',photo:'',...r.data}})),activeId:stored.resumes.some(r=>r.id===stored.activeId)?stored.activeId:stored.resumes[0].id};
   }
  }catch{}
  const first={id:uid(),title:'',data:restore(),updatedAt:Date.now()};
@@ -113,7 +115,7 @@ function App(){
   finally{setBusy(false)}
  }
 
- const renderFields=()=>{if(active==='personal')return <><div className="field-grid"><Field data={data} update={update} label="Имя и фамилия" field="name" placeholder="Иван Иванов" wide/><Field data={data} update={update} label="Желаемая должность" field="role" placeholder="Например, QA Engineer" wide/><Field data={data} update={update} label="Электронная почта" field="email" placeholder="you@example.com"/><Field data={data} update={update} label="Телефон" field="phone" placeholder="+7 (999) 000-00-00"/><Field data={data} update={update} label="Telegram" field="telegram" placeholder="@username или t.me/username" wide/><Field data={data} update={update} label="Город, страна" field="city" placeholder="Москва, Россия" wide/><Field data={data} update={update} label="Сайт или портфолио" field="website" placeholder="Ссылка на ваш сайт" wide/></div><div className="form-note"><ShieldCheck size={16}/><span>Ваши данные хранятся только в этом браузере.</span></div></>;
+ const renderFields=()=>{if(active==='personal')return <><PhotoField key={currentResume.id} value={data.photo||''} onChange={photo=>update('photo',photo)}/><div className="field-grid"><Field data={data} update={update} label="Имя и фамилия" field="name" placeholder="Иван Иванов" wide/><Field data={data} update={update} label="Желаемая должность" field="role" placeholder="Например, QA Engineer" wide/><Field data={data} update={update} label="Электронная почта" field="email" placeholder="you@example.com"/><Field data={data} update={update} label="Телефон" field="phone" placeholder="+7 (999) 000-00-00"/><Field data={data} update={update} label="Telegram" field="telegram" placeholder="@username или t.me/username" wide/><Field data={data} update={update} label="Город, страна" field="city" placeholder="Москва, Россия" wide/><Field data={data} update={update} label="Сайт или портфолио" field="website" placeholder="Ссылка на ваш сайт" wide/></div><div className="form-note"><ShieldCheck size={16}/><span>Ваши данные хранятся только в этом браузере.</span></div></>;
  if(active==='summary')return <label className="field"><span>Кратко о вас</span><textarea rows={9} value={data.summary} onChange={e=>update('summary',e.target.value)} placeholder="Расскажите о своём опыте, специализации и достижениях."/><small>3–5 предложений о том, какую пользу вы приносите команде.</small></label>;
  if(active==='skills')return <label className="field"><span>Профессиональные навыки</span><textarea rows={7} value={data.skills} onChange={e=>update('skills',e.target.value)} placeholder="Введите навыки через запятую"/><small>Укажите навыки, которые соответствуют интересующей вакансии.</small><div className="skill-tags">{data.skills.split(',').filter(s=>s.trim()).map((s,i)=><span key={i}>{s.trim()}</span>)}</div></label>;
  return <div className="entries">{data[active].map((item,i)=><div className="entry" key={item.id}><div className="entry-top"><span>{active==='experience'?'Место работы':active==='education'?'Образование':active==='languages'?'Язык':active==='projects'?'Проект':'Сертификат'} {i+1}</span><button className="icon-btn danger" title="Удалить запись" onClick={()=>update(active,data[active].filter(x=>x.id!==item.id))}><Trash2 size={16}/></button></div><div className="field-grid">{(active==='languages'?['title','description']:['title','company',...(['experience','education','certificates'].includes(active)?['start','end']:[]),...(active==='experience'?['location']:[]),'description']).map(key=><label className={'field '+(!['start','end'].includes(key)?'wide':'')} key={key}><span>{{title:active==='languages'?'Язык':active==='education'?'Специальность':active==='experience'?'Должность':'Название',company:active==='education'?'Учебное заведение':active==='certificates'?'Организатор':active==='projects'?'Ссылка / организация':'Компания',start:'Начало',end:'Окончание',location:'Город',description:active==='languages'?'Уровень владения':'Описание и достижения'}[key]}</span>{key==='description'&&active!=='languages'?<textarea rows={4} value={item[key]||''} onChange={e=>update(active,data[active].map(x=>x.id===item.id?{...x,[key]:e.target.value}:x))} placeholder="Опишите результаты вашей работы"/>:<input value={item[key]||''} onChange={e=>update(active,data[active].map(x=>x.id===item.id?{...x,[key]:e.target.value}:x))}/>}</label>)}</div></div>)}<button className="add-entry" onClick={()=>update(active,[...data[active],{id:uid(),title:'',company:'',start:'',end:'',description:''}])}><Plus size={16}/>Добавить {active==='experience'?'место работы':active==='education'?'образование':active==='languages'?'язык':active==='projects'?'проект':'сертификат'}</button></div>};

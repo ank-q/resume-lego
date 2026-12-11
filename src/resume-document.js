@@ -82,9 +82,10 @@ async function makeDocument(data, titles) {
     pdf.addFont(font.filename, family, i ? 'bold' : 'normal');
   });
   const contentWidth = PAGE.width - PAGE.margin * 2;
-  const pages = [{ lines: [], rules: [] }];
+  const photo = /^data:image\/jpeg;base64,/.test(data.photo || '') ? { src: data.photo, x: PAGE.width - PAGE.margin - 78, y: PAGE.margin, width: 78, height: 104 } : null;
+  const pages = [{ lines: [], rules: [], images: photo ? [photo] : [] }];
   let page = pages[0], y = PAGE.margin;
-  const newPage = () => { page = { lines: [], rules: [] }; pages.push(page); y = PAGE.margin; };
+  const newPage = () => { page = { lines: [], rules: [], images: [] }; pages.push(page); y = PAGE.margin; };
   const setFont = block => { pdf.setFont(family, block.bold ? 'bold' : 'normal'); pdf.setFontSize(block.size); };
   const measure = (text, block) => { setFont(block); return pdf.getTextWidth(text); };
 
@@ -127,7 +128,8 @@ async function makeDocument(data, titles) {
     const indent = block.bullet ? 12 : 0;
     const rightStyle = { ...block, size: Math.max(8, block.size - 2), bold: false, color: MUTED };
     const rightWidth = block.rightText ? Math.min(contentWidth * .46, measure(block.rightText, rightStyle)) : 0;
-    const availableWidth = contentWidth - indent - (rightWidth ? rightWidth + 12 : 0);
+    const header = ['name', 'role', 'contact'].includes(block.kind);
+    const availableWidth = contentWidth - indent - (rightWidth ? rightWidth + 12 : 0) - (photo && header ? photo.width + 18 : 0);
     const wrapped = wrap(block.runs || [{ text: block.text }], availableWidth, block);
     const rightLines = block.rightText ? wrap([{ text: block.rightText }], rightWidth, rightStyle) : [];
     return { block, indent, rightStyle, wrapped, rightLines, count: Math.max(wrapped.length, rightLines.length), ruleHeight: block.border ? 5 : 0 };
@@ -139,6 +141,8 @@ async function makeDocument(data, titles) {
     return block.before + (block.keepNext ? count : 1) * block.lineHeight + ruleHeight + block.after + (block.keepNext ? requiredHeight(index + 1) : 0);
   }
   prepared.forEach(({ block, indent, rightStyle, wrapped, rightLines, count, ruleHeight }, blockIndex) => {
+    const header = ['name', 'role', 'contact'].includes(block.kind);
+    if (photo && !header && ['name', 'role', 'contact'].includes(prepared[blockIndex - 1]?.block.kind) && page === pages[0]) y = Math.max(y, photo.y + photo.height + 5);
     const minimumHeight = requiredHeight(blockIndex);
     if (y + minimumHeight > PAGE.height - PAGE.margin && page.lines.length) newPage();
     y += block.before;
@@ -162,6 +166,7 @@ async function makeDocument(data, titles) {
 
   pages.forEach((page, index) => {
     if (index) pdf.addPage([PAGE.width, PAGE.height]);
+    for (const image of page.images) pdf.addImage(image.src, 'JPEG', image.x, image.y, image.width, image.height);
     for (const line of page.lines) {
       for (const segment of line.segments) {
         pdf.setFont(family, segment.bold ? 'bold' : 'normal');
@@ -185,7 +190,7 @@ async function makeDocument(data, titles) {
 }
 
 export async function createDocx(document) {
-  const { Document, Packer, Paragraph, TextRun, ExternalHyperlink, Footer, AlignmentType, TabStopType, LineRuleType, PageNumber } = await import('docx');
+  const { Document, Packer, Paragraph, TextRun, ExternalHyperlink, Footer, AlignmentType, TabStopType, LineRuleType, PageNumber, ImageRun, TextWrappingType, HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom } = await import('docx');
   const { pages, family, fonts } = document;
   const twips = pt => Math.round(pt * 20);
   const contentWidth = PAGE.width - PAGE.margin * 2;
@@ -199,6 +204,10 @@ export async function createDocx(document) {
         const options = { text: segment.text === '•' && line.indent ? '•\t' : segment.text, font: family, size: segment.size * 2, bold: Boolean(segment.bold), color: segment.color, ...(segment.href ? { underline: { type: 'single' } } : {}) };
         return segment.href ? new ExternalHyperlink({ link: segment.href, children: [new TextRun(options)] }) : new TextRun(options);
       });
+      if (index === 0) for (const photo of page.images) {
+        const bytes = Uint8Array.from(atob(photo.src.split(',')[1]), character => character.charCodeAt(0));
+        textRuns.unshift(new ImageRun({ type: 'jpg', data: bytes, transformation: { width: photo.width * 4 / 3, height: photo.height * 4 / 3 }, altText: { title: 'Фото для резюме', description: 'Фото для резюме', name: 'Фото' }, floating: { horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: Math.round(photo.x * 12700) }, verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, offset: Math.round(photo.y * 12700) }, wrap: { type: TextWrappingType.NONE }, allowOverlap: true, behindDocument: false } }));
+      }
       if (right) textRuns.push(new TextRun({ text: `\t${right.text}`, font: family, size: right.size * 2, color: right.color }));
       const next = page.lines[index + 1];
       const blockEnd = !next || line.blockId !== next.blockId;
