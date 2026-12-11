@@ -1,0 +1,21 @@
+import { chromium } from '@playwright/test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+const browser=await chromium.launch({...(process.env.BROWSER_EXECUTABLE?{executablePath:process.env.BROWSER_EXECUTABLE}:{}),headless:true});
+const page=await browser.newPage({viewport:{width:1440,height:1100}});
+const errors=[];page.on('pageerror',e=>errors.push(e.message));
+await page.goto(process.env.TEST_BASE_URL||'http://localhost:5173');
+const rendered=()=>page.waitForFunction(()=>document.querySelector('.document-preview')?.getAttribute('aria-busy')==='false');
+await page.getByLabel('Имя и фамилия').fill('Мария Тестовая');
+await page.getByLabel('Telegram',{exact:true}).fill('@maria_qa');
+await rendered();assert.ok((await page.locator('.resume-contact').allTextContents()).join('').includes('Telegram: @maria_qa'));
+assert.equal((await page.locator('[data-kind=name]').allTextContents()).join(''),'Мария Тестовая');
+await page.getByLabel('Имя и фамилия').focus();await page.getByLabel('Имя и фамилия').evaluate(el=>el.setSelectionRange(el.value.length,el.value.length));await page.getByLabel('Имя и фамилия').pressSequentially(' ABC');assert.equal(await page.getByLabel('Имя и фамилия').inputValue(),'Мария Тестовая ABC');
+await page.waitForTimeout(700);await page.reload();assert.equal(await page.getByLabel('Telegram',{exact:true}).inputValue(),'@maria_qa');assert.equal(await page.getByLabel('Имя и фамилия').inputValue(),'Мария Тестовая ABC');
+await page.getByRole('button',{name:'Добавить раздел',exact:true}).click();await page.getByRole('button',{name:'Проекты',exact:true}).click();await page.getByRole('button',{name:'Добавить проект',exact:true}).click();await page.getByLabel('Название',{exact:true}).fill('Тестовый проект');await rendered();assert.ok((await page.locator('.document-page').allTextContents()).join('').includes('Тестовый проект'));
+await page.getByLabel('Изменить порядок: Опыт работы',{exact:true}).focus();await page.keyboard.press('ArrowUp');await rendered();assert.equal(await page.locator('[data-kind=heading]').first().getAttribute('data-section-title'),'Опыт работы');
+const skillsRow=page.locator('.nav-row').filter({hasText:'Навыки'});const skillsBox=await skillsRow.boundingBox();await page.locator('.nav-row').filter({hasText:'Образование'}).dragTo(skillsRow,{targetPosition:{x:skillsBox.width/2,y:skillsBox.height-5}});await rendered();let order=await page.locator('[data-kind=heading]').evaluateAll(items=>items.map(item=>item.getAttribute('data-section-title')));assert.ok(order.indexOf('Навыки')<order.indexOf('Образование'));
+for(const type of ['PDF','Word']){await page.getByRole('button',{name:'Скачать резюме'}).click();const dl=page.waitForEvent('download');await page.getByRole('button',{name:`Документ ${type}`}).click();const file=await dl;const path=`${process.env.TMPDIR||'/tmp/'}resume-test.${type==='PDF'?'pdf':'docx'}`;await file.saveAs(path);assert.ok((await fs.stat(path)).size>5000);console.log('Export OK:',file.suggestedFilename());}
+await page.getByRole('button',{name:'Личные данные',exact:true}).click();await page.screenshot({path:'/tmp/resume-desktop.png',fullPage:true});
+await page.setViewportSize({width:390,height:844});await page.screenshot({path:'/tmp/resume-mobile.png',fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.getByRole('button',{name:'Предпросмотр резюме'}).click();assert.ok(await page.locator('.document-page').first().isVisible());
+assert.deepEqual(errors,[]);await browser.close();console.log('Passed: typing, live preview, persistence, sections, keyboard reorder, drag reorder, PDF, DOCX, mobile layout.');
