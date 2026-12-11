@@ -32,7 +32,7 @@ try {
   return model;
  }
  await mkdir('test-results',{recursive:true});
- let model=await verify();
+ let model=await verify();assert.equal(model.family,'Arial');
  await writeFile('test-results/layout-default.pdf',Buffer.from(model.pdf.split(',')[1],'base64'));
  await writeFile('test-results/layout-default.json',JSON.stringify(model,null,2));
  await page.locator('.document-page').first().screenshot({path:'test-results/layout-preview.png'});

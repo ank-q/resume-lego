@@ -3,7 +3,7 @@ import { contactRows } from './contacts.js';
 // One page model, measured in PDF points, drives the preview and both exports.
 export const PAGE = { width: 595.28, height: 841.89, margin: 48 };
 const TEXT = '252A30', MUTED = '626A73', LINK = '245A96', RULE = 'C8CDD3';
-export const fontChoice = value => ['Georgia', 'Times New Roman', 'Noto Serif'].includes(value) ? 'Noto Serif' : 'Noto Sans';
+export const fontChoice = value => ['Georgia', 'Times New Roman', 'Noto Serif'].includes(value) ? 'Noto Serif' : 'Arial';
 const fontCache = new Map();
 let lastData, lastPromise;
 
