@@ -2,9 +2,9 @@ import React from 'react';
 import { PAGE } from './resume-document.js';
 
 function Line({ line }) {
-  return <g className={line.kind === 'contact' ? 'resume-contact' : undefined} data-kind={line.kind} data-section={line.sectionKey} data-section-title={line.sectionTitle} data-block={line.blockId}>
+  return <g className={line.kind === 'contact' ? 'resume-contact' : undefined} data-kind={line.kind} data-section={line.sectionKey} data-section-title={line.sectionTitle} data-block={line.blockId} data-detail={line.detailKey}>
     {line.segments.map((segment, index) => {
-      const text = <text x={segment.x} y={segment.baseline} fontSize={segment.size} fontWeight={segment.bold ? 700 : 400} fill={`#${segment.color}`} textLength={segment.width || undefined} lengthAdjust="spacingAndGlyphs" xmlSpace="preserve">{segment.text}</text>;
+      const text = <text x={segment.x} y={segment.baseline} fontSize={segment.size} fontWeight={segment.bold ? 700 : 400} fontStyle={segment.italic ? 'italic' : 'normal'} fill={`#${segment.color}`} textLength={segment.width || undefined} lengthAdjust="spacingAndGlyphs" xmlSpace="preserve">{segment.text}</text>;
       return segment.href ? <a key={index} href={segment.href} target={segment.href.startsWith('http') ? '_blank' : undefined} rel={segment.href.startsWith('http') ? 'noopener noreferrer' : undefined}>
         <rect x={segment.x} y={line.top} width={segment.width} height={line.height} fill="transparent"/>{text}
         <line x1={segment.x} x2={segment.x + segment.width} y1={segment.baseline + 1.5} y2={segment.baseline + 1.5} stroke={`#${segment.color}`} strokeWidth=".3"/>

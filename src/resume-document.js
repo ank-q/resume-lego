@@ -1,10 +1,12 @@
 import { contactRows } from './contacts.js';
+import { normalizeExperience } from './experience.js';
 
 // One page model, measured in PDF points, drives the preview and both exports.
 export const PAGE = { width: 595.28, height: 841.89, margin: 48 };
 const TEXT = '252A30', MUTED = '626A73', LINK = '245A96', RULE = 'C8CDD3';
 export const fontChoice = value => ['Georgia', 'Times New Roman', 'Noto Serif'].includes(value) ? 'Noto Serif' : 'Arial';
 const fontCache = new Map();
+const fontStyle = value => value.bold ? (value.italic ? 'bolditalic' : 'bold') : (value.italic ? 'italic' : 'normal');
 let lastData, lastPromise;
 
 function base64(bytes) {
@@ -15,7 +17,7 @@ function base64(bytes) {
 async function loadFonts(family) {
   if (!fontCache.has(family)) {
     const stem = family.replaceAll(' ', '');
-    const promise = Promise.all(['Regular', 'Bold'].map(async weight => {
+    const promise = Promise.all(['Regular', 'Bold', 'Italic', 'BoldItalic'].map(async weight => {
       const response = await fetch(`/fonts/${stem}-${weight}.ttf`);
       if (!response.ok) throw new Error('Не удалось загрузить шрифт резюме');
       const bytes = new Uint8Array(await response.arrayBuffer());
@@ -49,13 +51,25 @@ function buildBlocks(data, titles) {
       add('body', key === 'skills' ? value.split(',').map(s => s.trim()).filter(Boolean).join(' · ') : value, section);
       continue;
     }
-    value.forEach((entry, index) => {
+    value.forEach((rawEntry, index) => {
+      const entry = key === 'experience' ? normalizeExperience(rawEntry) : rawEntry;
+      const hasDetails = key === 'experience' ? [entry.project,entry.stack,entry.achievements,entry.responsibilities].some(text=>text?.trim()) : Boolean(entry.description);
       const dates = [entry.start, entry.end].filter(Boolean).join(' — ');
-      add('entry-title', entry.title || entry.company || 'Без названия', { ...section, bold: true, before: index ? 9 : 0, after: 2, rightText: dates, keepNext: Boolean(entry.company || entry.description), entryId: entry.id });
+      add('entry-title', entry.title || entry.company || 'Без названия', { ...section, bold: true, before: index ? 9 : 0, after: 2, rightText: dates, keepNext: Boolean(entry.company || hasDetails), entryId: entry.id });
       const company = [entry.title ? entry.company : '', entry.location].filter(Boolean).join(' · ');
-      add('company', company, { ...section, size: size - 1, lineHeight: (size - 1) * spacing, color: MUTED, after: 4, keepNext: Boolean(entry.description), entryId: entry.id });
-      for (const line of (entry.description || '').split('\n').filter(line => line.trim())) {
-        add('body', line, { ...section, bullet: key === 'experience', after: 2, entryId: entry.id });
+      add('company', company, { ...section, size: size - 1, lineHeight: (size - 1) * spacing, color: MUTED, after: 4, keepNext: hasDetails, entryId: entry.id });
+      if (key === 'experience') {
+        const detail = { ...section, entryId: entry.id };
+        if (entry.project.trim()) add('project', `Проект: ${entry.project.trim()}`, { ...detail, italic: true, before: 3, after: 7 });
+        if (entry.stack.trim()) add('stack', `Используемый стек: ${entry.stack.trim()}`, { ...detail, runs: [{ text: 'Используемый стек: ', bold: true }, { text: entry.stack.trim(), bold: false }], after: 7 });
+        for (const [field, label] of [['achievements', 'Достижения'], ['responsibilities', 'Обязанности']]) {
+          const items = entry[field].split('\n').map(line=>line.trim().replace(/^(?:[•*\-]|\d+[.)])\s+/, '')).filter(Boolean);
+          if (!items.length) continue;
+          add('subheading', `${label}:`, { ...detail, bold: true, before: 5, after: 4, keepNext: true, detailKey: field });
+          for (const line of items) add('body', line, { ...detail, bullet: true, after: 3, detailKey: field });
+        }
+      } else {
+        for (const line of (entry.description || '').split('\n').filter(line => line.trim())) add('body', line, { ...section, after: 2, entryId: entry.id });
       }
     });
   }
@@ -74,19 +88,19 @@ async function makeDocument(data, titles) {
   const family = fontChoice(data.font);
   const [{ jsPDF }, fonts] = await Promise.all([import('jspdf'), loadFonts(family)]);
   if (typeof document !== 'undefined') {
-    await Promise.all([document.fonts.load(`11px "${family}"`), document.fonts.load(`bold 11px "${family}"`)]);
+    await Promise.all([document.fonts.load(`11px "${family}"`), document.fonts.load(`bold 11px "${family}"`), document.fonts.load(`italic 11px "${family}"`), document.fonts.load(`bold italic 11px "${family}"`)]);
   }
   const pdf = new jsPDF({ unit: 'pt', format: [PAGE.width, PAGE.height], compress: true });
   fonts.forEach((font, i) => {
     pdf.addFileToVFS(font.filename, font.base64);
-    pdf.addFont(font.filename, family, i ? 'bold' : 'normal');
+    pdf.addFont(font.filename, family, ['normal', 'bold', 'italic', 'bolditalic'][i]);
   });
   const contentWidth = PAGE.width - PAGE.margin * 2;
   const photo = /^data:image\/jpeg;base64,/.test(data.photo || '') ? { src: data.photo, x: PAGE.width - PAGE.margin - 78, y: PAGE.margin, width: 78, height: 104 } : null;
   const pages = [{ lines: [], rules: [], images: photo ? [photo] : [] }];
   let page = pages[0], y = PAGE.margin;
   const newPage = () => { page = { lines: [], rules: [], images: [] }; pages.push(page); y = PAGE.margin; };
-  const setFont = block => { pdf.setFont(family, block.bold ? 'bold' : 'normal'); pdf.setFontSize(block.size); };
+  const setFont = block => { pdf.setFont(family, fontStyle(block)); pdf.setFontSize(block.size); };
   const measure = (text, block) => { setFont(block); return pdf.getTextWidth(text); };
 
   function wrap(runs, width, block) {
@@ -97,24 +111,25 @@ async function makeDocument(data, titles) {
       if (segments.length) {
         const last = segments.at(-1);
         last.text = last.text.trimEnd();
-        last.width = measure(last.text, block);
+        last.width = measure(last.text, { ...block, bold: last.bold, italic: last.italic });
       }
       result.push(segments);
       segments = []; used = 0;
     }
     for (const run of runs) {
+      const style = { ...block, bold: run.bold ?? block.bold, italic: run.italic ?? block.italic };
       for (const token of run.text.replace(/\r/g, '').split(/(\n|[^\S\n]+)/).filter(Boolean)) {
         if (token === '\n') { finish(); continue; }
-        const pieces = measure(token, block) > width ? pdf.splitTextToSize(token, width) : [token];
+        const pieces = measure(token, style) > width ? pdf.splitTextToSize(token, width) : [token];
         for (const piece of pieces) {
-          const tokenWidth = measure(piece, block);
+          const tokenWidth = measure(piece, style);
           if (used + tokenWidth > width + .01 && segments.length) finish();
           if (!segments.length && !piece.trim()) continue;
           const previous = segments.at(-1);
-          if (previous && previous.href === run.href && previous.color === run.color) {
+          if (previous && previous.href === run.href && previous.color === run.color && previous.bold === style.bold && previous.italic === style.italic) {
             previous.text += piece;
-            previous.width = measure(previous.text, block);
-          } else segments.push({ text: piece, href: run.href, color: run.color, x: used, width: tokenWidth });
+            previous.width = measure(previous.text, style);
+          } else segments.push({ text: piece, href: run.href, color: run.color, bold: style.bold, italic: style.italic, x: used, width: tokenWidth });
           used += tokenWidth;
         }
       }
@@ -150,14 +165,14 @@ async function makeDocument(data, titles) {
       if (y + block.lineHeight > PAGE.height - PAGE.margin && page.lines.length) newPage();
       const top = y;
       const baseline = top + (block.lineHeight - block.size) / 2 + block.size * .8;
-      const segments = (wrapped[i] || []).map(segment => ({ ...segment, x: PAGE.margin + indent + segment.x, size: block.size, bold: Boolean(block.bold), color: segment.href ? LINK : block.color, baseline }));
+      const segments = (wrapped[i] || []).map(segment => ({ ...segment, x: PAGE.margin + indent + segment.x, size: block.size, bold: Boolean(segment.bold ?? block.bold), italic: Boolean(segment.italic ?? block.italic), color: segment.href ? LINK : block.color, baseline }));
       if (block.bullet && i === 0) segments.unshift({ text: '•', x: PAGE.margin, width: measure('•', block), size: block.size, color: block.color, baseline });
       if (rightLines[i]?.length) {
         const rightText = rightLines[i].map(segment => segment.text).join('');
         const width = measure(rightText, rightStyle);
         segments.push({ text: rightText, x: PAGE.width - PAGE.margin - width, width, size: rightStyle.size, color: MUTED, baseline, right: true });
       }
-      page.lines.push({ id: `${block.id}-${i}`, blockId: block.id, kind: block.kind, sectionKey: block.sectionKey, sectionTitle: block.sectionTitle, entryId: block.entryId, top, baseline, height: block.lineHeight, size: block.size, bold: block.bold, indent, segments });
+      page.lines.push({ id: `${block.id}-${i}`, blockId: block.id, kind: block.kind, sectionKey: block.sectionKey, sectionTitle: block.sectionTitle, entryId: block.entryId, detailKey: block.detailKey, top, baseline, height: block.lineHeight, size: block.size, bold: block.bold, indent, segments });
       y += block.lineHeight;
     }
     if (block.border) { page.rules.push({ y: y + 2, color: RULE }); y += ruleHeight; }
@@ -169,7 +184,7 @@ async function makeDocument(data, titles) {
     for (const image of page.images) pdf.addImage(image.src, 'JPEG', image.x, image.y, image.width, image.height);
     for (const line of page.lines) {
       for (const segment of line.segments) {
-        pdf.setFont(family, segment.bold ? 'bold' : 'normal');
+        pdf.setFont(family, fontStyle(segment));
         pdf.setFontSize(segment.size);
         pdf.setTextColor(`#${segment.color}`);
         pdf.text(segment.text, segment.x, segment.baseline);
@@ -201,7 +216,7 @@ export async function createDocx(document) {
       const right = line.segments.find(segment => segment.right);
       const normal = line.segments.filter(segment => !segment.right);
       const textRuns = normal.map(segment => {
-        const options = { text: segment.text === '•' && line.indent ? '•\t' : segment.text, font: family, size: segment.size * 2, bold: Boolean(segment.bold), color: segment.color, ...(segment.href ? { underline: { type: 'single' } } : {}) };
+        const options = { text: segment.text === '•' && line.indent ? '•\t' : segment.text, font: family, size: segment.size * 2, bold: Boolean(segment.bold), italics: Boolean(segment.italic), color: segment.color, ...(segment.href ? { underline: { type: 'single' } } : {}) };
         return segment.href ? new ExternalHyperlink({ link: segment.href, children: [new TextRun(options)] }) : new TextRun(options);
       });
       if (index === 0) for (const photo of page.images) {
@@ -229,7 +244,7 @@ export async function createDocx(document) {
   const doc = new Document({
     title: `Резюме — ${document.data.name || 'Имя Фамилия'}`,
     creator: 'Лист',
-    fonts: [{ name: family, data: fonts[0].bytes, bold: fonts[1].bytes }],
+    fonts: [{ name: family, data: fonts[0].bytes, bold: fonts[1].bytes, italic: fonts[2].bytes, boldItalic: fonts[3].bytes }],
     styles: { default: { document: { run: { font: family, size: document.data.fontSize * 2 }, paragraph: { spacing: { after: 0, before: 0 }, widowControl: false } } } },
     sections: [{ properties: { page: { size: { width: twips(PAGE.width), height: twips(PAGE.height) }, margin: { top: twips(PAGE.margin), bottom: twips(PAGE.margin), left: twips(PAGE.margin), right: twips(PAGE.margin), footer: twips(18) } } },
       footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT], size: 16, color: '999999' })] })] }) },
